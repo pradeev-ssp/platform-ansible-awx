@@ -40,14 +40,20 @@
       ansible.builtin.file:
         path: "{{ app_dir }}"
         state: directory
+        owner: ubuntu
+        group: ubuntu
         mode: "0755"
+      become: true
 
     - name: Write .env file on dev host from Vault secrets
       ansible.builtin.copy:
         dest: "{{ app_dir }}/.env"
+        owner: ubuntu
+        group: ubuntu
         mode: "0600"
         content: |
           {% for item in vault_secret.json.data.data | dict2items -%}
           {{ item.key }}={{ item.value }}
           {% endfor -%}
+      become: true
       no_log: true
