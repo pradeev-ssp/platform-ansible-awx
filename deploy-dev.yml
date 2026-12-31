@@ -1,0 +1,53 @@
+- name: Fetch Vault secrets and write dev .env
+  hosts: all
+  gather_facts: false
+  become: false # set to true if app_dir needs sudo
+
+  vars:
+    app_dir: /opt/task-manager
+
+  tasks:
+    - name: Verify SSH connectivity to dev host
+      ansible.builtin.ping:
+
+    - name: Log in to Vault with AppRole
+      ansible.builtin.uri:
+        url: "{{ lookup('env', 'VAULT_ADDR') }}/v1/auth/approle/login"
+        method: POST
+        body_format: json
+        body:
+          role_id: "{{ lookup('env', 'VAULT_ROLE_ID') }}"
+          secret_id: "{{ lookup('env', 'VAULT_SECRET_ID') }}"
+        status_code: 200
+      delegate_to: localhost
+      run_once: true
+      register: vault_login
+      no_log: true
+
+    - name: Read dev secrets from Vault KV v2
+      ansible.builtin.uri:
+        url: "{{ lookup('env', 'VAULT_ADDR') }}/v1/secret/data/dev/task-manager"
+        method: GET
+        headers:
+          X-Vault-Token: "{{ vault_login.json.auth.client_token }}"
+        status_code: 200
+      delegate_to: localhost
+      run_once: true
+      register: vault_secret
+      no_log: true
+
+    - name: Ensure app directory exists
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Write .env file on dev host from Vault secrets
+      ansible.builtin.copy:
+        dest: "{{ app_dir }}/.env"
+        mode: "0600"
+        content: |
+          {% for item in vault_secret.json.data.data | dict2items -%}
+          {{ item.key }}={{ item.value }}
+          {% endfor -%}
+      no_log: true
